@@ -1,0 +1,149 @@
+# @package experiment.config.environment
+
+# One physical distant agent with 10 co-located, slightly offset zoomed-in
+# `patch_N` sensors (one per LM) plus a `view_finder` sensor (zoomed out,
+# positioning/visualization only). Mirrors
+# environment/habitat_dist_agent_sensors5.yaml's pattern (which is used
+# unchanged for both pretraining and eval in the 5-LM tutorial), extended
+# from 5 to 10 patches. There's no existing 10-patch precedent in this
+# codebase to copy exact offsets from, so this uses a systematic layout: a
+# center patch, plus 8 patches spaced evenly around a compass-direction ring
+# at radius 0.01, plus one further patch at radius 0.02 to reach 10 total.
+env_init_args:
+  objects:
+  - name: coneSolid
+    position:
+    - 0.0
+    - 1.5
+    - -0.1
+  scene_id: null
+  seed: 42
+  data_path: ${path.expanduser:${oc.env:MONTY_DATA}/habitat/objects/ycb}
+  agents:
+    agent_args:
+      agent_id: agent_id_0
+      sensor_ids:
+      - patch_0
+      - patch_1
+      - patch_2
+      - patch_3
+      - patch_4
+      - patch_5
+      - patch_6
+      - patch_7
+      - patch_8
+      - patch_9
+      - view_finder
+      height: 0.0
+      position:
+      - 0.0
+      - 1.5
+      - 0.2
+      resolutions:
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      - - 64
+        - 64
+      # patch_0: center; patch_1-8: 8 compass directions at radius 0.01
+      # (N, NE, E, SE, S, SW, W, NW); patch_9: N again at radius 0.02.
+      positions:
+      - [0.0, 0.0, 0.0]
+      - [0.0, 0.01, 0.0]
+      - [0.00707, 0.00707, 0.0]
+      - [0.01, 0.0, 0.0]
+      - [0.00707, -0.00707, 0.0]
+      - [0.0, -0.01, 0.0]
+      - [-0.00707, -0.00707, 0.0]
+      - [-0.01, 0.0, 0.0]
+      - [-0.00707, 0.00707, 0.0]
+      - [0.0, 0.02, 0.0]
+      - [0.0, 0.0, 0.0]
+      rotations:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      - - 1.0
+        - 0.0
+        - 0.0
+        - 0.0
+      semantics:
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      - false
+      zooms:
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 10.0
+      - 1.0
+    agent_type: ${monty.class:tbp.monty.simulators.habitat.MultiSensorAgent}
+env_init_func: ${monty.class:tbp.monty.simulators.habitat.environment.HabitatEnvironment}

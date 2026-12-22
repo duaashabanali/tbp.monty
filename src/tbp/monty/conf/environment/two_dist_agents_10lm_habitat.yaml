@@ -1,0 +1,109 @@
+# @package experiment.config.environment
+
+# Shared Habitat environment for the two-agent 10-LM distant experiment.
+# Same structure as two_dist_agents_5lm_habitat.yaml, but each agent carries
+# the 10-patch rig from habitat_dist_agent_sensors10.yaml (the rig the 10-LM
+# checkpoint was pretrained with): patch_0 center, patch_1-8 on a ring at
+# radius 0.01 (N, NE, E, SE, S, SW, W, NW), patch_9 N at radius 0.02, plus a
+# zoomed-out view_finder. Agent 0's entries are YAML anchors merged into
+# Agent 1's, so Agent 0 must stay first in each list.
+
+env_init_func: ${monty.class:tbp.monty.simulators.habitat.environment.HabitatEnvironment}
+env_init_args:
+  scene_id: null
+  seed: 42
+  data_path: ${path.expanduser:${oc.env:MONTY_DATA}/habitat/objects/ycb}
+  objects:
+    - name: mug
+      position: [0.0, 1.5, 0.0]
+  agents:
+    # Agent 0, on the +Z side of the object, facing it by default.
+    - agent_type: ${monty.class:tbp.monty.simulators.habitat.MultiSensorAgent}
+      agent_args: &agent0_args
+        agent_id: agent_id_0
+        sensor_ids: [patch_0, patch_1, patch_2, patch_3, patch_4,
+                     patch_5, patch_6, patch_7, patch_8, patch_9, view_finder]
+        height: 0.0
+        position: [0.0, 1.5, 0.2]
+        resolutions:
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+          - [64, 64]
+        positions:
+          - [0.0, 0.0, 0.0]
+          - [0.0, 0.01, 0.0]
+          - [0.00707, 0.00707, 0.0]
+          - [0.01, 0.0, 0.0]
+          - [0.00707, -0.00707, 0.0]
+          - [0.0, -0.01, 0.0]
+          - [-0.00707, -0.00707, 0.0]
+          - [-0.01, 0.0, 0.0]
+          - [-0.00707, 0.00707, 0.0]
+          - [0.0, 0.02, 0.0]
+          - [0.0, 0.0, 0.0]
+        rotations:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+          - [1.0, 0.0, 0.0, 0.0]
+        semantics: [false, false, false, false, false, false,
+                    false, false, false, false, false]
+        zooms: [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 1.0]
+        action_space_type: distant_agent
+    # Agent 1 -- identical rig, on the -Z side, rotated 180 deg about Y
+    # (w, x, y, z) so it faces back toward the object.
+    - agent_type: ${monty.class:tbp.monty.simulators.habitat.MultiSensorAgent}
+      agent_args:
+        <<: *agent0_args
+        agent_id: agent_id_1
+        position: [0.0, 1.5, -0.2]
+        rotation: [0.0, 0.0, 1.0, 0.0]
+
+# Applied once per agent, since each agent's sensors are scoped separately.
+transform:
+  # Agent 0 transforms
+  - _target_: tbp.monty.frameworks.environment_utils.transforms.MissingToMaxDepth
+    agent_id: agent_id_0
+    max_depth: 1
+  - &agent0_depth_transform
+    _target_: tbp.monty.frameworks.environment_utils.transforms.DepthTo3DLocations
+    agent_id: agent_id_0
+    sensor_ids: [patch_0, patch_1, patch_2, patch_3, patch_4,
+                 patch_5, patch_6, patch_7, patch_8, patch_9, view_finder]
+    resolutions:
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+      - [64, 64]
+    world_coord: true
+    zooms: [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 1.0]
+    get_all_points: true
+    use_semantic_sensor: false
+  # Agent 1 transforms
+  - _target_: tbp.monty.frameworks.environment_utils.transforms.MissingToMaxDepth
+    agent_id: agent_id_1
+    max_depth: 1
+  - <<: *agent0_depth_transform
+    agent_id: agent_id_1

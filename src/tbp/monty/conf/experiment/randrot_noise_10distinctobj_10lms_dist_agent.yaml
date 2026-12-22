@@ -1,0 +1,41 @@
+# @package _global_
+
+# Single distant agent with 10 learning modules (one per sensor patch),
+# evaluated on the same 10 objects used elsewhere in this session's
+# experiments (mug, bowl, potted_meat_can, spoon, strawberry,
+# mustard_bottle, dice, golf_ball, c_lego_duplo, banana). Same recipe as
+# randrot_noise_10distinctobj_5lms_dist_agent.yaml, extended from 5 LMs to
+# 10, loading the checkpoint produced by supervised_pre_training_10lms.yaml.
+
+defaults:
+  - /monty: evidencegraph_exp1000_emin_t3_tot2500
+  - /monty/motor_system_config: distant_5
+  - /monty/learning_module: evidence_10lm_nn10_dod003
+  - /monty/sensor_module: 10sm_camera_dist_noise
+  - /monty/connectivity: 10lm_10sm
+  - /environment: habitat_dist_agent_sensors10
+  - /env_interface: eval_distinctobj_random
+  - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0
+  - /env_interface/transform: missing_depthto3d_sensor11
+  - /logging: basic_warning_wandb_monty_runs
+
+experiment:
+  _target_: tbp.monty.frameworks.experiments.object_recognition_experiments.MontyObjectRecognitionExperiment
+  config:
+    show_sensor_output: false
+    max_train_steps: 1000
+    max_eval_steps: 500
+    max_total_steps: 6000
+    n_train_epochs: 3
+    # Output location of supervised_pre_training_10lms.yaml (its logging
+    # writes to ${MONTY_MODELS}/my_trained_models, not pretrained_ycb_v12).
+    model_name_or_path: ${path.expanduser:${oc.env:MONTY_MODELS}/my_trained_models}/supervised_pre_training_10lms/pretrained/
+    n_eval_epochs: 10
+    # Scaled to keep the same ~60% agreement fraction as the 5-LM tutorial's
+    # min_lms_match: 3 (3/5 = 60% -> 6/10 = 60%).
+    min_lms_match: 6
+    seed: 42
+    supervised_lm_ids: []
+    python_log_level: DEBUG
+    logging:
+      run_name: randrot_noise_10distinctobj_10lms_dist_agent

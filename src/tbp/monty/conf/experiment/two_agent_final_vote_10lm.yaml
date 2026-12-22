@@ -1,0 +1,78 @@
+# @package _global_
+
+# Two independent distant agents, each with 10 learning modules that vote
+# laterally with each other WITHIN the agent (fully connected 10-LM vote
+# matrix, see monty/connectivity/10lm_10sm*.yaml). The agents get zero
+# cross-agent influence while running. The only cross-agent communication is
+# a final vote: once each agent is done (>= min_lms_match of its own LMs
+# agree), it reports {object, confidence} (confidence = max MLH evidence
+# across its 10 LMs). An agent that hits the step limit without converging
+# votes with its current best hypothesis (timed_out=True). The joint
+# decision is the shared object if the agents agree, else the
+# higher-confidence agent's object. One row per episode is written to
+# <output_dir>/eval_joint_decisions.csv.
+#
+# 10-LM counterpart of two_agent_final_vote_5lm.yaml.
+#
+# PREREQUISITE: the 10-LM checkpoint must exist. Create it first with:
+#   python run.py experiment=supervised_pre_training_10lms
+
+defaults:
+  # ---------------------------------------------------------------- Agent 0
+  - /monty@experiment.config.agent_monty_configs.agent0.monty_config: evidencegraph_exp1000_emin_t3_tot2500
+  - /monty/sensor_module@experiment.config.agent_monty_configs.agent0.monty_config.sensor_module_configs: 10sm_camera_dist_noise
+  - /monty/learning_module@experiment.config.agent_monty_configs.agent0.monty_config.learning_module_configs: evidence_10lm_nn10_dod003
+  - /monty/connectivity@experiment.config.agent_monty_configs.agent0.monty_config: 10lm_10sm
+
+  # ---------------------------------------------------------------- Agent 1
+  - /monty@experiment.config.agent_monty_configs.agent1.monty_config: evidencegraph_exp1000_emin_t3_tot2500
+  - /monty/sensor_module@experiment.config.agent_monty_configs.agent1.monty_config.sensor_module_configs: 10sm_camera_dist_noise
+  - /monty/learning_module@experiment.config.agent_monty_configs.agent1.monty_config.learning_module_configs: evidence_10lm_nn10_dod003
+  - /monty/connectivity@experiment.config.agent_monty_configs.agent1.monty_config: 10lm_10sm_agent1
+
+  # Motor policy for both agents. It only references each agent's
+  # view_finder and agent_id, not its patches, so the 5-LM file applies
+  # unchanged to 10 LMs.
+  - /monty/motor_system_config: two_dist_agents_5lm
+
+  - /environment: two_dist_agents_10lm_habitat
+  - /env_interface: eval_distinctobj_random
+  - /env_interface/positioning_procedures_eval: getgoodview_viewfinder_patch0_two_agents
+
+  # BASIC rather than DETAILED: DETAILED JSON for 2 agents x 10 LMs x 100
+  # episodes gets very large. Swap in detailed_debug_monty_runs (and add
+  # DetailedJSONHandler below) for per-step debugging.
+  - /logging: basic_info_monty_runs
+
+experiment:
+  _target_: tbp.monty.frameworks.experiments.multi_agent_experiment.MultiAgentMontyExperiment
+  config:
+    show_sensor_output: false
+    max_train_steps: 1000
+    max_eval_steps: 500
+    max_total_steps: 6000
+    n_train_epochs: 3
+    n_eval_epochs: 10
+    # Same 60% within-agent agreement as the single-agent 10-LM experiment
+    # (randrot_noise_10distinctobj_10lms_dist_agent.yaml): 6 of 10 LMs.
+    min_lms_match: 6
+    seed: 42
+    supervised_lm_ids: []
+    model_name_or_path: null
+    do_train: false
+    do_eval: true
+
+    agent_monty_configs:
+      agent0:
+        # Output location of supervised_pre_training_10lms.yaml.
+        model_name_or_path: ${path.expanduser:${oc.env:MONTY_MODELS}/my_trained_models}/supervised_pre_training_10lms/pretrained/
+      agent1:
+        model_name_or_path: ${path.expanduser:${oc.env:MONTY_MODELS}/my_trained_models}/supervised_pre_training_10lms/pretrained/
+
+    # No cross_agent_vote_matrix: agents communicate only via the final vote.
+    share_final_vote: true
+
+    logging:
+      run_name: two_agent_final_vote_10lm
+      monty_handlers:
+        - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.MultiAgentCSVStatsHandler}

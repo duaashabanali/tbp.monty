@@ -1181,12 +1181,12 @@ Will use the same steps and methods to implement the multi agent communication u
 
 ## 2026Sep4
 
-organizing the `two_agents_surf.yaml file`. The neat structure:
+organizing the `two_agents_surf.yaml` file. The neat structure:
 Two new files replace the two big inline blocks in two_agent_surf.yaml:
 
 1. monty/agent_monty_configs/two_surf_agents_evidence.yaml — package experiment.config, holds the whole agent_monty_configs list. Since Agent 0 and Agent 1 are identical except sm_to_agent_dict and motor_system_config.policy.agent_id, use a YAML anchor + merge key to write the shared part once:
 
-````python
+```python
 # @package experiment.config
 
 # Anchor must appear before it's referenced below (YAML parses top-to-bottom).
@@ -1223,40 +1223,40 @@ agent_monty_configs:
         view_finder: agent_id_1
       motor_system_config:
         # ... same policy block, agent_id: agent_id_1
-        ```
-  2. environment/two_surf_agents_habitat.yaml — package experiment.config.environment, same trick for the two physical Habitat agents (anchor the shared sensor rig — resolutions, positions offsets, rotations, semantics, zooms, action_space_type — vary only agent_id and world position), and for the two-item transform: list (anchor the MissingToMaxDepth+DepthTo3DLocations pair, vary only agent_id).
-  Resulting top-level two_agent_surf.yaml shrinks to just:
-  ```python
-  defaults:
-  - /monty/agent_monty_configs: two_surf_agents_evidence
-  - /environment: two_surf_agents_habitat
-  - /env_interface: eval_distinctobj_random_2surf
-  - /logging: detailed_debug_monty_runs
+```
+
+2. environment/two_surf_agents_habitat.yaml — package experiment.config.environment, same trick for the two physical Habitat agents (anchor the shared sensor rig — resolutions, positions offsets, rotations, semantics, zooms, action_space_type — vary only agent_id and world position), and for the two-item transform: list (anchor the MissingToMaxDepth+DepthTo3DLocations pair, vary only agent_id).
+   Resulting top-level two_agent_surf.yaml shrinks to just:
+
+````python
+defaults:
+- /monty/agent_monty_configs: two_surf_agents_evidence
+- /environment: two_surf_agents_habitat
+- /env_interface: eval_distinctobj_random_2surf
+- /logging: detailed_debug_monty_runs
 
 experiment:
-  _target_: tbp.monty.frameworks.experiments.multi_agent_experiment.MultiAgentMontyExperiment
-  config:
-    show_sensor_output: false
-    max_train_steps: 10
-    max_eval_steps: 2500
-    max_total_steps: 2500
-    n_train_epochs: 3
-    n_eval_epochs: 10
-    min_lms_match: 1
-    seed: 42
-    supervised_lm_ids: []
-    model_name_or_path: null
-    do_train: false
-    do_eval: true
-    logging:
-      run_name: two_agent_surf
-      monty_handlers:
-        - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.MultiAgentCSVStatsHandler}
-        - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.DetailedJSONHandler}
-        ```
+_target_: tbp.monty.frameworks.experiments.multi_agent_experiment.MultiAgentMontyExperiment
+config:
+  show_sensor_output: false
+  max_train_steps: 10
+  max_eval_steps: 2500
+  max_total_steps: 2500
+  n_train_epochs: 3
+  n_eval_epochs: 10
+  min_lms_match: 1
+  seed: 42
+  supervised_lm_ids: []
+  model_name_or_path: null
+  do_train: false
+  do_eval: true
+  logging:
+    run_name: two_agent_surf
+    monty_handlers:
+      - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.MultiAgentCSVStatsHandler}
+      - ${monty.class:tbp.monty.frameworks.loggers.monty_handlers.DetailedJSONHandler}
+      ```
 ````
-
-(dropping the two dead /monty / /monty/motor_system_config defaults entries we found earlier — they write into experiment.config.monty_config, which MultiAgentMontyExperiment never reads).
 
 That's the whole file — from ~280 lines down to ~25, with the two-agent-specific detail living in exactly two well-named files instead of duplicated inline blocks.
 
@@ -1264,7 +1264,7 @@ That's the whole file — from ~280 lines down to ~25, with the two-agent-specif
 
 The code change
 
-MultiAgentMontyExperiment needs agent_monty_configs to be a dict instead of a list — 3 small edits in multi_agent_experiment.py:
+`MultiAgentMontyExperiment` needs agent_monty_configs to be a dict instead of a list — 3 small edits in multi_agent_experiment.py:
 
 ```python
 # __init__, currently:
@@ -1357,3 +1357,15 @@ lm_to_lm_vote_matrix:
 ```
 
 `lm_to_lm_vote_matrix[i] =` the list of LM indices that LM i receives votes from — here, fully connected (everyone talks to everyone else, self excluded).
+
+## 2026Sep21 -
+
+this experiment reuses everything from `two_agent_voting_5lm.yaml` — same environment, sensor modules, learning modules, connectivity, motor config, pretrained checkpoint — with one thing removed: `cross_agent_vote_matrix`. Each agent's 5 LMs still vote internally with each other (that never changes), but the two agents get zero cross-agent influence during the run. The only new thing is a decision layer that watches for each agent finishing and reconciles the two answers.
+
+### Where the new logic lives:
+
+1- Same place as before — inside MultiAgentMontyExperiment (gated by its own opt-in config key, so two_agent_voting_5lm.yaml and any future non-final-vote experiment are completely unaffected). Concretely:
+
+2- New per-experiment state: a dict tracking which agents have finished so far and what they decided, e.g. self.\_final_votes: dict[int, dict], empty at episode start.
+Each step, in \_communicate_between_agents() (or right after the per-agent .step() loop): for every agent not yet in self.\_final_votes, check whether it just reached a terminal state (agent.detected_object is not None, or more precisely whichever attribute reflects "this Monty instance has concluded" — I'll confirm the exact flag when I go to write it). The moment an agent locks in, record its {object, confidence} immediately — this is timing option B: availability is captured the instant it happens, not deferred.
+3- Once both agents are in self.\_final_votes (which will happen naturally, possibly several steps apart): compute the joint decision — same label on both sides → that's the answer; different labels → whichever has the higher recorded confidence wins. Log this (I'd start with a plain logger.info(...) line plus storing it in the episode's stats dict, rather than building new CSV columns for a first version — easy to formalize into real logging once you've seen it work).

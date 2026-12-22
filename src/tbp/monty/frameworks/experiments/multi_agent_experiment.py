@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import copy
 import numpy as np
+import pandas as pd
 from pathlib import Path
 from typing import Any
 
@@ -254,6 +255,10 @@ class MultiAgentMontyExperiment(MontyObjectRecognitionExperiment):
         # on the same WandB step as agent 0's data.
         self._log_extra_agents_buffered()
 
+        # Must run before agent.post_episode(), which resets LM hypotheses.
+        if self.config.get("share_final_vote"):
+            self._finalize_and_log_joint_decision()
+
         self.logger_handler.post_episode(self.logger_args)
         for agent in self.monty_agents:
             agent.post_episode()
@@ -460,38 +465,99 @@ class MultiAgentMontyExperiment(MontyObjectRecognitionExperiment):
         for agent_idx, agent in enumerate(self.monty_agents):
             if agent_idx in self._final_votes or not agent.is_done:
                 continue
-            best_object = None
-            best_confidence = None
-            for lm in agent.learning_modules:
-                mlh = lm.get_current_mlh()
-                if best_confidence is None or mlh["evidence"] > best_confidence:
-                    best_confidence = mlh["evidence"]
-                    best_object = mlh["graph_id"]
-            self._final_votes[agent_idx] = {
-                "object": best_object,
-                "confidence": best_confidence,
-            }
-            logger.info(
-                f"Agent {agent_idx} final vote: {best_object!r} "
-                f"(confidence {best_confidence:.3f})"
-            )
+            self._record_final_vote(agent_idx, timed_out=False)
 
-        if self._joint_decision_logged or len(self._final_votes) < len(
-            self.monty_agents
-        ):
+        if len(self._final_votes) == len(self.monty_agents):
+            self._reconcile_final_votes()
+
+    def _record_final_vote(self, agent_idx: int, timed_out: bool) -> None:
+        """Capture one agent's {object, confidence} from its strongest LM."""
+        agent = self.monty_agents[agent_idx]
+        best_object = None
+        best_confidence = float("-inf")
+        best_lm = None
+        for lm_idx, lm in enumerate(agent.learning_modules):
+            mlh = lm.get_current_mlh()
+            evidence = mlh.get("evidence")
+            if evidence is None:
+                continue
+            if evidence > best_confidence:
+                best_confidence = float(evidence)
+                best_object = mlh.get("graph_id")
+                best_lm = lm_idx
+        self._final_votes[agent_idx] = {
+            "object": best_object,
+            "confidence": best_confidence,
+            "lm": best_lm,
+            "timed_out": timed_out,
+        }
+        logger.info(
+            f"Agent {agent_idx} final vote: {best_object!r} "
+            f"(confidence {best_confidence:.3f}, LM {best_lm}, "
+            f"timed_out={timed_out})"
+        )
+
+    def _reconcile_final_votes(self) -> None:
+        """Combine recorded agent votes into one joint decision (once)."""
+        if self._joint_decision_logged:
             return
-
         votes = list(self._final_votes.values())
         objects = {v["object"] for v in votes}
-        agreed = len(objects) == 1
-        self.joint_decision = votes[0] if agreed else max(
+        self._joint_agreed = len(objects) == 1
+        self.joint_decision = votes[0] if self._joint_agreed else max(
             votes, key=lambda v: v["confidence"]
         )
         logger.info(
             f"Joint decision: {self.joint_decision['object']!r} "
-            f"(agreed={agreed}, votes={self._final_votes})"
+            f"(agreed={self._joint_agreed}, votes={self._final_votes})"
         )
         self._joint_decision_logged = True
+
+    def _finalize_and_log_joint_decision(self) -> None:
+        """At episode end, vote for any agent that never converged, then log.
+
+        An agent that hits the step limit never becomes `is_done`, so
+        `_share_final_vote()` would otherwise never record its vote and the
+        episode would have no joint decision. Here such agents vote with
+        whatever their current best hypothesis is (flagged `timed_out`).
+        Writes one row per episode to `<output_dir>/<mode>_joint_decisions.csv`.
+        """
+        for agent_idx in range(len(self.monty_agents)):
+            if agent_idx not in self._final_votes:
+                self._record_final_vote(agent_idx, timed_out=True)
+        self._reconcile_final_votes()
+
+        target = self.env_interface.primary_target["object"]
+        episode = (
+            self.eval_episodes
+            if self.experiment_mode is ExperimentMode.EVAL
+            else self.train_episodes
+        )
+        row: dict[str, Any] = {"episode": episode, "target": target}
+        for agent_idx, vote in sorted(self._final_votes.items()):
+            row[f"agent_{agent_idx}_object"] = vote["object"]
+            row[f"agent_{agent_idx}_confidence"] = vote["confidence"]
+            row[f"agent_{agent_idx}_lm"] = vote["lm"]
+            row[f"agent_{agent_idx}_timed_out"] = vote["timed_out"]
+            row[f"agent_{agent_idx}_correct"] = vote["object"] == target
+        row["agents_agreed"] = self._joint_agreed
+        row["joint_object"] = self.joint_decision["object"]
+        row["joint_correct"] = self.joint_decision["object"] == target
+
+        output_file = Path(self.output_dir) / f"{self.experiment_mode}_joint_decisions.csv"
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        # Start a fresh file on the first episode of each run.
+        if not getattr(self, "_joint_csv_started", {}).get(output_file):
+            self._joint_csv_started = {
+                **getattr(self, "_joint_csv_started", {}),
+                output_file: True,
+            }
+            write_header, file_mode = True, "w"
+        else:
+            write_header, file_mode = False, "a"
+        pd.DataFrame([row]).to_csv(
+            output_file, mode=file_mode, header=write_header, index=False
+        )
 
     # ------------------------------------------------------------------
     # Persistence
